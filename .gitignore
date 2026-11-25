@@ -1,0 +1,10 @@
+# Build output (installer pages and .bin files go on GitHub Releases, not in the repo)
+firmware/sentinel-insight-ble/build/
+*.bin
+*Setup*.html
+!firmware/sentinel-insight-ble/installer/index.html
+
+# macOS and Python
+.DS_Store
+__pycache__/
+*.pyc

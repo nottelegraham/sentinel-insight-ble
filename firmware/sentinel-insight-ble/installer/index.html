@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>InSight Bridge Setup</title>
+<style>
+:root{--bg:#eef3f7;--card:#fff;--ink:#17212b;--muted:#5a6875;--line:#e2e9ef;--soft:#f4f8fb;--accent:#0b6fb8;--accent-ink:#fff;--ok:#177245;--bad:#b3261e;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+@media (prefers-color-scheme:dark){:root{--bg:#0f151b;--card:#172029;--ink:#e6edf3;--muted:#9aa8b5;--line:#26323d;--soft:#1d2833;--accent:#4aa3e8;--accent-ink:#06121c;--ok:#5cc98c;--bad:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg)}
+.wrap{max-width:720px;margin:40px auto;padding:0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+header{padding:28px 28px 20px}
+h1{margin:0;font-size:28px;letter-spacing:-.01em}
+.lead{margin:8px 0 0;color:var(--muted);line-height:1.45}
+.step{padding:22px 28px;border-top:1px solid var(--line)}
+.step.locked{opacity:.45;pointer-events:none}
+.row{display:flex;gap:12px;align-items:center}
+.badge{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--soft);font-weight:700;font-size:14px}
+.step.done .badge{background:var(--ok);color:var(--card)}
+h2{font-size:18px;margin:0}
+.body{margin:14px 0 0 42px}
+.body p{line-height:1.5;color:var(--muted);margin:0 0 12px}
+label{display:block;font-weight:600;margin:0 0 6px}
+input,select{width:100%;font:inherit;font-size:16px;padding:12px 13px;border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--ink)}
+.field{margin-bottom:14px}
+.hint{font-size:13px;color:var(--muted);margin-top:6px}
+.btns{display:flex;gap:10px;flex-wrap:wrap}
+button{font:inherit;font-weight:600;font-size:15px;padding:11px 18px;border-radius:10px;border:0;background:var(--accent);color:var(--accent-ink);cursor:pointer}
+button.secondary{background:var(--soft);color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.5;cursor:default}
+.status{margin-top:12px;padding:11px 13px;border-radius:10px;background:var(--soft);font-size:14px;line-height:1.45}
+.status.ok{color:var(--ok)}.status.bad{color:var(--bad)}
+progress{width:100%;height:8px;margin-top:10px;accent-color:var(--accent)}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em;background:var(--soft);padding:1px 5px;border-radius:5px}
+.readings{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:4px 0 14px}
+.tile{background:var(--soft);border-radius:12px;padding:12px}
+.tile .v{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.tile .u{font-size:13px;color:var(--muted)}
+.tile .k{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:0 0 12px;font-size:14px}
+dt{color:var(--muted)}dd{margin:0}
+details{margin-top:14px;font-size:13px;color:var(--muted)}
+pre{max-height:240px;overflow:auto;background:var(--soft);padding:10px;border-radius:8px;white-space:pre-wrap;word-break:break-all;font-size:12px}
+.warn{display:none;margin:0 28px 20px;padding:12px 14px;border-radius:10px;background:#fdecea;color:#7a1c16;font-size:14px}
+footer{padding:16px 28px;color:var(--muted);font-size:13px;border-top:1px solid var(--line)}
+@media(max-width:600px){.wrap{margin:0;padding:0}.card{border-radius:0;border-left:0;border-right:0}header,.step{padding-left:16px;padding-right:16px}.body{margin-left:0}.readings{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap"><div class="card">
+<header>
+  <h1>InSight Bridge Setup</h1>
+  <p class="lead">Turns an ESP32 into a dedicated bridge between an AvidAqua InSight Pro and your network. Plug it in, name it, choose Wi‑Fi. It finds the InSight Pro by itself.</p>
+</header>
+<div class="warn" id="noSerial"></div>
+
+<section class="step" id="s1">
+  <div class="row"><span class="badge">1</span><h2>Connect the ESP32</h2></div>
+  <div class="body">
+    <p>Plug the ESP32 into this computer with a USB data cable, then choose its port.</p>
+    <button id="btnConnect">Connect</button>
+    <div class="status" id="st1">Not connected.</div>
+  </div>
+</section>
+
+<section class="step locked" id="s2">
+  <div class="row"><span class="badge">2</span><h2>Install the bridge firmware</h2></div>
+  <div class="body">
+    <p>Installing erases everything on the ESP32 first.</p>
+    <div class="btns">
+      <button id="btnInstall">Erase and install</button>
+      <button id="btnKeep" class="secondary">Keep current firmware</button>
+    </div>
+    <div class="hint">Choose “Keep current firmware” only to change the name or Wi‑Fi of an ESP32 that's already a bridge.</div>
+    <div class="status" id="st2">Waiting.</div>
+    <progress id="prog" max="100" value="0" hidden></progress>
+  </div>
+</section>
+
+<section class="step locked" id="s3">
+  <div class="row"><span class="badge">3</span><h2>Name and Wi‑Fi</h2></div>
+  <div class="body">
+    <div class="field">
+      <label for="name">Bridge name</label>
+      <input id="name" value="InSight Pro Bridge" maxlength="60" autocomplete="off">
+      <div class="hint">Network name: <code id="hostPreview">insight-pro-bridge</code></div>
+    </div>
+    <div class="field">
+      <label for="ssidSelect">Wi‑Fi network</label>
+      <select id="ssidSelect"><option value="">Waiting for the bridge…</option></select>
+      <input id="ssidOther" placeholder="Network name, exactly as it appears" autocomplete="off" spellcheck="false" hidden style="margin-top:8px">
+      <div class="hint">Networks the ESP32 can see. It uses 2.4 GHz only, so 5 GHz networks don't appear. <a href="#" id="rescan">Scan again</a></div>
+    </div>
+    <div class="field">
+      <label for="pw">Wi‑Fi password</label>
+      <input id="pw" type="password" autocomplete="off">
+      <div class="hint">Sent straight to the ESP32 over USB. This page doesn't store it.</div>
+    </div>
+    <button id="btnSave">Save and connect</button>
+    <div class="status" id="st3">Waiting.</div>
+  </div>
+</section>
+
+<section class="step locked" id="s4">
+  <div class="row"><span class="badge">4</span><h2>Bridge check</h2></div>
+  <div class="body">
+    <div class="status" id="st4">Waiting for setup.</div>
+    <div id="result" hidden style="margin-top:14px">
+      <div class="readings">
+        <div class="tile"><div class="k">CO₂</div><div class="v" id="rCo2">–</div><div class="u">ppm</div></div>
+        <div class="tile"><div class="k">Room temp</div><div class="v" id="rTemp">–</div><div class="u">°F</div></div>
+        <div class="tile"><div class="k">Humidity</div><div class="v" id="rHum">–</div><div class="u">%</div></div>
+        <div class="tile"><div class="k">VOC</div><div class="v" id="rVoc">–</div><div class="u">ppb</div></div>
+      </div>
+      <dl>
+        <dt>Name</dt><dd id="iName">–</dd>
+        <dt>Address</dt><dd id="iAddr">–</dd>
+        <dt>InSight Pro</dt><dd id="iInsight">–</dd>
+        <dt>Network check</dt><dd id="iLan">–</dd>
+      </dl>
+      <p>The bridge is ready. Unplug it from this computer and power it from any USB supply within Bluetooth range of the InSight Pro. It rejoins Wi‑Fi and reconnects to the InSight Pro on its own.</p>
+    </div>
+  </div>
+</section>
+
+<div style="padding:0 28px 18px"><details><summary>Device log</summary><pre id="log"></pre></details></div>
+<footer>TelegrahamTested · InSight Bridge Setup · <span id="fwver">no firmware built in</span></footer>
+</div></div>
+
+<script>
+// Runs first. If USB isn't available, say why instead of leaving a Connect
+// button that does nothing.
+(function () {
+  var box = document.getElementById("noSerial"), btn = document.getElementById("btnConnect");
+  window.__stopSetup = function (msg) { box.textContent = msg; box.style.display = "block"; btn.disabled = true; };
+  if (window.top !== window.self) {
+    __stopSetup("This page is running inside another page's preview, which blocks USB access. Open the file directly in Chrome or Edge.");
+  } else if (!("serial" in navigator)) {
+    __stopSetup("This browser can't talk to USB devices. Open the file in Chrome or Edge on a Mac, Windows, or Linux computer.");
+  }
+})();
+</script>
+<!-- build_installer.py inlines these two, producing one self-contained file. -->
+<script src="vendor/esptool-classic.js"></script>
+<script src="firmware/firmware.js"></script>
+<script>
+if (!window.esptool) __stopSetup("The USB flasher code is missing. Use the InSight-Bridge-Setup.html file produced by build_installer.py.");
+const { ESPLoader, Transport } = window.esptool || {};
+const FIRMWARE = window.BRIDGE_FIRMWARE || null;
+
+// Chip name reported by esptool-js -> firmware image key.
+const IMAGES = { "ESP32": "esp32", "ESP32-C3": "esp32c3", "ESP32-S3": "esp32s3", "ESP32-C6": "esp32c6" };
+const NO_BLUETOOTH = ["ESP32-S2"];
+
+// After setup the bridge runs its InSight Bluetooth code, which can keep
+// serial busy for up to ~35 s. Only the final telemetry check talks to it then.
+const BUSY_WAIT_MS = 90000;
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let port = null, chipName = "", transport = null, loader = null, tt = null;
+
+// ---------- UI helpers ----------
+function setStatus(n, msg, kind = "") { const el = $("st" + n); el.textContent = msg; el.className = "status " + kind; }
+function unlock(n) { $("s" + n).classList.remove("locked"); }
+function lock(n) { $("s" + n).classList.add("locked"); }
+function done(n) { $("s" + n).classList.add("done"); }
+function undone(n) { $("s" + n).classList.remove("done"); }
+const logEl = $("log");
+function log(text) { logEl.textContent = (logEl.textContent + text).slice(-20000); logEl.scrollTop = logEl.scrollHeight; }
+function disable(ids, on) { for (const id of ids) $(id).disabled = on; }
+
+$("fwver").textContent = FIRMWARE ? `firmware ${FIRMWARE.version}` : "no firmware built in";
+
+// Same rules as the firmware's sanitizeHostname(), so the preview matches.
+function hostnameFor(name) {
+  let out = "";
+  for (const ch of name) {
+    if (out.length >= 32) break;
+    if (/[A-Za-z0-9]/.test(ch)) out += ch.toLowerCase();
+    else if ((ch === " " || ch === "-" || ch === "_") && out.length && !out.endsWith("-")) out += "-";
+  }
+  out = out.replace(/-+$/, "");
+  return out || "insight-bridge";
+}
+function bridgeName() { return $("name").value.trim() || "InSight Pro Bridge"; }
+$("name").addEventListener("input", () => { $("hostPreview").textContent = hostnameFor(bridgeName()); });
+$("hostPreview").textContent = hostnameFor(bridgeName());
+
+function firmwareImage(key) {
+  const img = FIRMWARE && FIRMWARE.images[key];
+  if (!img) throw new Error(`This installer has no ${chipName} firmware built in.`);
+  const bin = atob(img.data), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function friendlyError(e) {
+  const m = String(e && e.message || e);
+  if (/No port selected|NotFoundError/i.test(m)) return "No port chosen.";
+  if (/Failed to open|already open|NetworkError|InvalidStateError/i.test(m)) return "The port is busy. Close any other program using it (screen, Arduino Serial Monitor, the provisioning script), then try again.";
+  if (/Failed to connect|Timed out|timeout/i.test(m)) return "The ESP32 didn't respond. Hold its BOOT button, click Connect, then release BOOT.";
+  return m;
+}
+
+// Back to step 1 after anything that leaves the USB link unusable.
+async function resetToConnect(msg) {
+  if (tt) { await tt.close(); tt = null; }
+  for (const n of [1, 2, 3, 4]) undone(n);
+  lock(2); lock(3); lock(4); unlock(1);
+  setStatus(1, msg || "Click Connect to start again.", msg ? "bad" : "");
+}
+
+// ---------- Step 1: connect and identify the chip ----------
+const terminal = { clean() {}, writeLine(d) { log(d + "\n"); }, write(d) { log(d); } };
+
+$("btnConnect").onclick = async () => {
+  disable(["btnConnect"], true);
+  try {
+    if (tt) { await tt.close(); tt = null; }
+    if (transport) { try { await transport.disconnect(); } catch {} transport = null; }
+    for (const n of [2, 3, 4]) { undone(n); lock(n); }
+    port = await navigator.serial.requestPort();
+    setStatus(1, "Connecting to the ESP32…");
+    transport = new Transport(port, false);
+    loader = new ESPLoader({ transport, baudrate: 460800, terminal });
+    const desc = await loader.main();
+    chipName = loader.chip.CHIP_NAME;
+    const mac = await loader.chip.readMac(loader);
+    if (NO_BLUETOOTH.includes(chipName)) {
+      setStatus(1, `Found ${desc}. The ${chipName} has no Bluetooth, so it can't talk to the InSight Pro. Use a classic ESP32 (ESP32‑WROOM‑32 / DevKitC).`, "bad");
+      return;
+    }
+    const key = IMAGES[chipName];
+    if (!key || !FIRMWARE || !FIRMWARE.images[key]) {
+      setStatus(1, `Found ${desc}. This installer has no firmware for the ${chipName} yet. Use a classic ESP32 (ESP32‑WROOM‑32 / DevKitC).`, "bad");
+      return;
+    }
+    const tested = FIRMWARE.images[key].tested;
+    setStatus(1, `Connected: ${desc}, MAC ${mac}` + (tested ? "" : ". Note: firmware for this chip type hasn't been field-tested yet."), tested ? "ok" : "");
+    done(1); unlock(2);
+    setStatus(2, "Waiting.");
+  } catch (e) {
+    setStatus(1, friendlyError(e), "bad");
+  } finally {
+    disable(["btnConnect"], false);
+  }
+};
+
+// ---------- Step 2: install (or keep) firmware, then start the bridge ----------
+$("btnInstall").onclick = () => installAndStart(true);
+$("btnKeep").onclick = () => installAndStart(false);
+
+async function installAndStart(install) {
+  disable(["btnConnect", "btnInstall", "btnKeep"], true);
+  const prog = $("prog");
+  try {
+    if (install) {
+      const image = firmwareImage(IMAGES[chipName]);
+      setStatus(2, "Erasing the ESP32 (up to a minute)…");
+      prog.hidden = false; prog.removeAttribute("value");
+      await loader.eraseFlash();
+      setStatus(2, "Installing the bridge firmware…");
+      prog.value = 0;
+      await loader.writeFlash({
+        fileArray: [{ data: image, address: 0 }],
+        flashMode: "keep", flashFreq: "keep", flashSize: "keep",
+        eraseAll: false, compress: true,
+        reportProgress: (i, written, total) => { prog.value = Math.round(100 * written / total); }
+      });
+      prog.value = 100;
+    }
+    setStatus(2, "Restarting the ESP32…");
+    await loader.after("hard_reset");
+    await transport.disconnect();
+    transport = null; loader = null;
+    lock(1);
+
+    tt = await TTSerial.open(port);
+    setStatus(2, "Starting the bridge in setup mode…");
+    const st = await tt.enterProvisioning(15000);
+    if (!st) {
+      await resetToConnect(install
+        ? "The ESP32 restarted but the bridge didn't enter setup mode. Unplug it, plug it back in, and click Connect to try again. If it fails again, copy the device log below when reporting the problem."
+        : "This ESP32 didn't enter setup mode. It may have no bridge firmware, or firmware older than v0.6.0; click Connect and choose “Erase and install”.");
+      return;
+    }
+    setStatus(2, install ? `Bridge firmware ${st.firmware} installed. Setup mode is on.` : `Bridge “${st.name}” (${st.firmware}) is in setup mode.`, "ok");
+    done(2); unlock(3);
+    if (st.name && st.wifiConfigured === "true") { $("name").value = st.name; $("hostPreview").textContent = hostnameFor(st.name); }
+    await scanNetworks();
+  } catch (e) {
+    await resetToConnect(friendlyError(e));
+  } finally {
+    prog.hidden = true;
+    disable(["btnConnect", "btnInstall", "btnKeep"], false);
+  }
+}
+
+// ---------- Step 3: networks, name, Wi-Fi ----------
+async function scanNetworks() {
+  const sel = $("ssidSelect");
+  disable(["ssidSelect", "btnSave"], true);
+  sel.innerHTML = "<option value=''>Scanning for networks…</option>";
+  setStatus(3, "Scanning for Wi‑Fi networks…");
+  let nets = null;
+  try { nets = await tt.scan(20000); } catch { nets = null; }
+
+  sel.innerHTML = "";
+  if (nets && nets.length) {
+    for (const n of nets) {
+      const o = document.createElement("option");
+      o.value = n.ssid; o.dataset.secure = n.secure ? "1" : "0";
+      o.textContent = `${n.ssid}  ${bars(n.rssi)}${n.secure ? "" : "  (open)"}`;
+      sel.append(o);
+    }
+  }
+  const other = document.createElement("option");
+  other.value = "__other"; other.textContent = "Other network (type its name)…";
+  sel.append(other);
+  if (!nets || !nets.length) sel.value = "__other";
+  onNetworkChange();
+  disable(["ssidSelect", "btnSave"], false);
+
+  if (nets === null) setStatus(3, "The network scan didn't finish. Click Scan again, or type the network name.");
+  else if (!nets.length) setStatus(3, "No 2.4 GHz networks found. Move closer to the router, click Scan again, or type the network name.");
+  else setStatus(3, "Choose your network and enter its password.");
+}
+function bars(rssi) { return rssi >= -55 ? "▂▄▆█" : rssi >= -67 ? "▂▄▆" : rssi >= -78 ? "▂▄" : "▂"; }
+function onNetworkChange() {
+  const sel = $("ssidSelect"), other = sel.value === "__other";
+  $("ssidOther").hidden = !other;
+  const opt = sel.selectedOptions[0];
+  const open = !other && opt && opt.dataset.secure === "0";
+  $("pw").disabled = open;
+  if (open) $("pw").value = "";
+}
+$("ssidSelect").addEventListener("change", onNetworkChange);
+$("rescan").onclick = e => { e.preventDefault(); if (tt && !$("btnSave").disabled) scanNetworks(); };
+
+function chosenSsid() { return $("ssidSelect").value === "__other" ? $("ssidOther").value.trim() : $("ssidSelect").value; }
+
+function validateInputs() {
+  const name = bridgeName(), ssid = chosenSsid(), pw = $("pw").disabled ? "" : $("pw").value;
+  const enc = new TextEncoder();
+  if (!ssid) return "Choose a Wi‑Fi network.";
+  if (/[\r\n]/.test(name + ssid + pw)) return "Names and passwords can't contain line breaks.";
+  if (/["\\]/.test(name)) return "The bridge name can't contain \" or \\.";
+  if (enc.encode(name).length > 127 || enc.encode(ssid).length > 32 || enc.encode(pw).length > 63) return "Name, network, or password is too long.";
+  if (!$("pw").disabled && pw.length < 8) return pw.length ? "Wi‑Fi passwords are at least 8 characters." : "Enter the Wi‑Fi password.";
+  return null;
+}
+
+$("btnSave").onclick = async () => {
+  const problem = validateInputs();
+  if (problem) { setStatus(3, problem, "bad"); return; }
+  // Capture before disabling the form: a disabled password box means "open network".
+  const settings = { name: bridgeName(), ssid: chosenSsid(), pw: $("pw").disabled ? "" : $("pw").value };
+  const ids = ["btnSave", "name", "ssidSelect", "ssidOther", "pw", "btnConnect"];
+  disable(ids, true);
+  undone(3); undone(4); lock(4); $("result").hidden = true;
+  try {
+    await saveAndCheck(settings);
+  } catch (e) {
+    setStatus(3, friendlyError(e), "bad");
+  } finally {
+    disable(ids, false);
+    onNetworkChange();
+  }
+};
+
+const WIFI_FAILURES = {
+  WRONG_PASSWORD: ssid => `Wrong password for “${ssid}”. Nothing was saved; enter it again.`,
+  NETWORK_NOT_FOUND: ssid => `The bridge can't see “${ssid}”. Move it closer to the router, or check it's a 2.4 GHz network.`,
+  TIMEOUT: ssid => `“${ssid}” didn't answer in time. Nothing was saved; try again.`,
+};
+
+async function saveAndCheck({ name, ssid, pw }) {
+  setStatus(3, `Joining “${ssid}”…`);
+  const r = await tt.configure(name, ssid, pw, 45000);
+  $("pw").value = "";
+  if (r.failure) {
+    const msg = WIFI_FAILURES[r.failure];
+    throw new Error(msg ? msg(ssid) : `The bridge couldn't join “${ssid}” (${r.failure}). Nothing was saved; try again.`);
+  }
+  if (r.error) throw new Error(`The bridge rejected the settings (${r.error}).`);
+  if (!r.ip) throw new Error("The bridge didn't report the result. Click Connect and try again.");
+
+  setStatus(3, `Connected to “${ssid}” and saved as “${name}”.`, "ok");
+  done(3); unlock(4);
+  await checkBridge({ name, hostname: r.hostname }, r.ip);
+}
+
+// ---------- Step 4: prove InSight -> BLE -> ESP32 -> LAN ----------
+async function checkBridge(st, ip) {
+  $("result").hidden = false;
+  $("iName").textContent = st.name;
+  $("iAddr").innerHTML = "";
+  const link = document.createElement("a");
+  link.href = `http://${ip}/insight`; link.target = "_blank"; link.textContent = `${ip} · ${st.hostname}.local`;
+  $("iAddr").append(link);
+  $("iInsight").textContent = "Looking for it…";
+  $("iLan").textContent = "Checking…";
+  setStatus(4, "Waiting for the first InSight Pro reading…");
+
+  const data = await readOverLan(ip, 90000);
+  if (data) {
+    showReadings(data.co2, data.roomTempF, data.humidity, data.voc);
+    $("iInsight").textContent = data.insightConnected ? "Connected" : "Not connected yet";
+    $("iLan").textContent = `Passed: this computer read the bridge at http://${ip}/insight`;
+    if (data.co2 != null && data.insightConnected) {
+      setStatus(4, "Working end to end: InSight Pro → Bluetooth → bridge → Wi‑Fi → your network.", "ok");
+      done(4);
+      return;
+    }
+  } else {
+    $("iLan").textContent = `This browser couldn't open http://${ip}/insight directly. Click the address above to check it.`;
+  }
+  const serialData = await readOverSerial(BUSY_WAIT_MS);
+  if (serialData) {
+    showReadings(serialData.co2, serialData.temp, serialData.hum, serialData.voc);
+    $("iInsight").textContent = "Connected";
+    setStatus(4, "The bridge is on Wi‑Fi and receiving InSight Pro data.", "ok");
+    done(4);
+  } else {
+    $("iInsight").textContent = "Not found yet";
+    setStatus(4, "The bridge is on Wi‑Fi but hasn't received InSight Pro data yet. Make sure the InSight Pro is powered and nearby; the bridge keeps searching.", "bad");
+  }
+}
+
+function fmt(v, digits) { return v == null || Number.isNaN(Number(v)) ? "–" : Number(v).toFixed(digits); }
+function showReadings(co2, temp, hum, voc) {
+  $("rCo2").textContent = fmt(co2, 0); $("rTemp").textContent = fmt(temp, 1);
+  $("rHum").textContent = fmt(hum, 1); $("rVoc").textContent = fmt(voc, 0);
+}
+
+async function readOverLan(ip, ms) {
+  const start = Date.now();
+  let last = null;
+  while (Date.now() - start < ms) {
+    try {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 4000);
+      const r = await fetch(`http://${ip}/insight`, { cache: "no-store", signal: ctl.signal });
+      clearTimeout(t);
+      last = await r.json();
+      if (last.co2 != null && last.insightConnected) return last;
+    } catch {
+      // Never reached it in 45 s: the browser is likely blocking local-network requests.
+      if (!last && Date.now() - start > 45000) return null;
+    }
+    await sleep(3000);
+  }
+  return last;
+}
+
+// TTDEBUG ON makes the bridge print each decoded reading on serial.
+async function readOverSerial(ms) {
+  const vals = {};
+  const grab = (re, t) => { const m = t.match(re); return m ? parseFloat(m[1]) : undefined; };
+  const got = tt.waitFor(t => {
+    vals.co2 ??= grab(/^CO2:\s*([\d.]+)/, t);
+    vals.temp ??= grab(/^Room Temp:\s*([\d.]+)/, t);
+    vals.hum ??= grab(/^Humidity:\s*([\d.]+)/, t);
+    vals.voc ??= grab(/^VOC:\s*([\d.]+)/, t);
+    return vals.co2 !== undefined && vals.voc !== undefined;
+  }, ms).then(() => vals).catch(() => null);
+  await tt.send("TTDEBUG ON");
+  const result = await got;
+  await tt.send("TTDEBUG OFF");
+  return result;
+}
+
+// ---------- TT serial protocol (bridge firmware v0.6.0+) ----------
+class TTSerial {
+  static async open(port) {
+    let lastErr;
+    for (let i = 0; i < 8; i++) {
+      try {
+        await port.open({ baudRate: 115200 });
+        const t = new TTSerial(port);
+        t.start();
+        return t;
+      } catch (e) { lastErr = e; await sleep(600); }
+    }
+    throw lastErr;
+  }
+  constructor(port) { this.port = port; this.buf = ""; this.waiters = []; this.decoder = new TextDecoder(); }
+  start() {
+    this.reader = this.port.readable.getReader();
+    this.writer = this.port.writable.getWriter();
+    this.reading = (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await this.reader.read();
+          if (done) break;
+          const text = this.decoder.decode(value, { stream: true });
+          log(text);
+          this.buf += text;
+          let i;
+          while ((i = this.buf.indexOf("\n")) >= 0) {
+            const line = this.buf.slice(0, i).replace(/\r$/, "");
+            this.buf = this.buf.slice(i + 1);
+            this.onLine(line);
+          }
+        }
+      } catch { /* closed or unplugged */ }
+    })();
+  }
+  onLine(line) {
+    const t = line.trim();
+    for (const w of [...this.waiters]) {
+      w.seen.push(line);
+      if (w.match(t)) { this.waiters.splice(this.waiters.indexOf(w), 1); clearTimeout(w.timer); w.resolve(w.seen); }
+    }
+  }
+  // Resolves with every line seen up to and including the first match.
+  waitFor(match, ms) {
+    return new Promise((resolve, reject) => {
+      const w = { match: typeof match === "string" ? t => t === match : match, resolve, seen: [] };
+      w.timer = setTimeout(() => { const k = this.waiters.indexOf(w); if (k >= 0) this.waiters.splice(k, 1); reject(new Error("timeout")); }, ms);
+      this.waiters.push(w);
+    });
+  }
+  async send(line) { await this.writer.write(new TextEncoder().encode(line + "\n")); }
+  async resetDevice() {
+    // Pulse EN via RTS with GPIO0 (DTR) released, same as the provisioning script.
+    await this.port.setSignals({ dataTerminalReady: false, requestToSend: true });
+    await sleep(120);
+    await this.port.setSignals({ dataTerminalReady: false, requestToSend: false });
+  }
+  async status(ms) {
+    // Register before sending: the whole block usually arrives in one read.
+    const block = this.waitFor("TTSTATUS_END", ms);
+    await this.send("TTSTATUS");
+    const lines = await block;
+    const start = lines.map(l => l.trim()).lastIndexOf("TTSTATUS");
+    const st = {};
+    for (const l of lines.slice(start + 1)) { const k = l.indexOf("="); if (k > 0) st[l.slice(0, k).trim()] = l.slice(k + 1).trim(); }
+    return st;
+  }
+  // Reset, then keep sending TTPROVISION until the bridge reports TTREADY.
+  // Catches the 3 s boot window on configured bridges; unconfigured bridges
+  // enter setup mode on their own. Returns the TTSTATUS fields, or null.
+  async enterProvisioning(ms) {
+    const ready = this.waitFor("TTREADY", ms);
+    await this.resetDevice();
+    let waiting = true;
+    ready.catch(() => {}).finally(() => { waiting = false; });
+    (async () => { while (waiting) { try { await this.send("TTPROVISION"); } catch {} await sleep(150); } })();
+    try { await ready; } catch { return null; }
+    waiting = false;
+    const st = await this.status(5000).catch(() => null);
+    return st && st.mode === "provisioning" ? st : null;
+  }
+  // One transaction: TTCONFIG <name> <ssid> <password>, base64 fields, "-" for no password.
+  // Resolves { ip, hostname } on success, { failure } or { error } otherwise.
+  async configure(name, ssid, pw, ms) {
+    const b64 = s => { const bytes = new TextEncoder().encode(s); let bin = ""; for (const b of bytes) bin += String.fromCharCode(b); return btoa(bin); };
+    const end = this.waitFor(t => t === "TTSAVED" || t.startsWith("TTWIFI_FAILED") || t.startsWith("TTERROR"), ms);
+    await this.send(`TTCONFIG ${b64(name)} ${b64(ssid)} ${pw ? b64(pw) : "-"}`);
+    let lines;
+    try { lines = await end; } catch { return {}; }
+    const last = lines[lines.length - 1].trim();
+    if (last.startsWith("TTWIFI_FAILED:")) return { failure: last.slice(14) };
+    if (last.startsWith("TTERROR")) return { error: last };
+    const ok = lines.map(l => l.trim()).find(l => l.startsWith("TTWIFI_CONNECTED"));
+    const field = k => { const m = ok && ok.match(new RegExp(`${k}=(\\S+)`)); return m ? m[1] : null; };
+    return { ip: field("ip"), hostname: field("hostname") };
+  }
+  // TTNET|<rssi>|<secure>|<ssid>, strongest first, one entry per SSID.
+  async scan(ms) {
+    const block = this.waitFor("TTSCAN_END", ms);
+    await this.send("TTSCAN");
+    const lines = await block;
+    const best = new Map();
+    for (const l of lines) {
+      const t = l.replace(/\r$/, "");
+      if (!t.startsWith("TTNET|")) continue;
+      const parts = t.split("|");
+      if (parts.length < 4) continue;
+      const rssi = parseInt(parts[1], 10), secure = parts[2] === "1", ssid = parts.slice(3).join("|");
+      if (!ssid || Number.isNaN(rssi)) continue;
+      if (!best.has(ssid) || best.get(ssid).rssi < rssi) best.set(ssid, { ssid, rssi, secure });
+    }
+    return [...best.values()].sort((a, b) => b.rssi - a.rssi);
+  }
+  async close() {
+    try { await this.reader.cancel(); } catch {}
+    try { this.reader.releaseLock(); } catch {}
+    try { this.writer.releaseLock(); } catch {}
+    try { await this.port.close(); } catch {}
+  }
+}
+</script>
+</body>
+</html>

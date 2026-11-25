@@ -1,0 +1,46 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "zeroconf_confirm": {
+        "title": "InSight bridge found",
+        "description": "Add “{name}” at {host}? It reads your AvidAqua InSight Pro over Bluetooth and shares CO₂, temperature, humidity, and VOC over your network."
+      },
+      "user": {
+        "title": "Add an InSight bridge",
+        "description": "Bridges on your network are usually found automatically. To add one by hand, enter its IP address or network name (for example insight-pro-bridge.local).",
+        "data": {
+          "host": "Address"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Couldn't reach an InSight bridge at that address. Check that it's powered and on the same network."
+    },
+    "abort": {
+      "already_configured": "This bridge is already added. Its address has been updated.",
+      "cannot_connect": "The bridge was found but didn't answer. Check that it's powered and try again."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "co2": {
+        "name": "CO₂"
+      },
+      "room_temperature": {
+        "name": "Room temperature"
+      },
+      "voc": {
+        "name": "VOC"
+      },
+      "wifi_signal": {
+        "name": "Bridge Wi-Fi signal"
+      }
+    },
+    "binary_sensor": {
+      "insight_connection": {
+        "name": "InSight connection"
+      }
+    }
+  }
+}

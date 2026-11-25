@@ -1,6 +1,10 @@
 {
   "domain": "avidaqua_insight",
   "name": "AvidAqua InSight",
+  "categories": [
+    "sensors.air_quality",
+    "pets"
+  ],
   "codeowners": [
     "@nottelegraham"
   ],

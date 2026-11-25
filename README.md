@@ -71,6 +71,8 @@ Forgot the update password? Connect the bridge to a computer by USB, open a seri
 
 **Upgrading from v0.7.5 or earlier:** those versions can't update over Wi-Fi. Install v0.7.6 or later once over USB with the setup page (step 1 above). After that, updates work over Wi-Fi.
 
+**If a Wi-Fi update fails with "Could not start: No Error":** the bridge ran short of memory for the updater (v0.7.6 and v0.7.7). Install v0.7.8 or later once over USB with the setup page; it keeps memory set aside for updates.
+
 ## The bridge's pages
 
 | Page | What it shows |
@@ -80,6 +82,7 @@ Forgot the update password? Connect the bridge to a computer by USB, open a seri
 | `/diag` | Connection and memory health |
 | `/notify` | A log of everything the InSight sends |
 | `/dump` | Every value the InSight offers, read once. Use it before and after an InSight firmware update to see what changed. |
+| `/provider` | The InSight's linked-controller datasets (discovery, links, link status) and its sensor calibration, read on demand |
 | `/gatt`, `/raw` | The InSight's Bluetooth layout and the latest raw data |
 | `/update` | Firmware update |
 

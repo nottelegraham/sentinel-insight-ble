@@ -58,7 +58,7 @@ void warmUpLogging() {
 // Firmware version
 // =======================================================
 
-#define FW_VERSION "v0.7.7"
+#define FW_VERSION "v0.7.8"
 
 
 // =======================================================
@@ -324,7 +324,9 @@ bool tryJoinWiFi(const String& ssid, const String& password, String& failure) {
   lastDisconnectReason = 0;
   disconnectCount = 0;
 
-  WiFi.disconnect(true, false);
+  // v0.7.8: keep the radio on. disconnect(true) shut Wi-Fi down after the network scan, and starting it
+  // again failed quietly once Bluetooth held its memory, so the join never began ("didn't answer in time").
+  WiFi.disconnect(false, false);
   delay(100);
   WiFi.setHostname(bridgeHostname.c_str());  // must precede mode()/begin()
   WiFi.mode(WIFI_STA);
@@ -338,7 +340,7 @@ bool tryJoinWiFi(const String& ssid, const String& password, String& failure) {
   }
 
   failure = wifiFailureName(lastDisconnectReason);
-  WiFi.disconnect(true, false);
+  WiFi.disconnect(false, false);
   return false;
 }
 
@@ -888,6 +890,10 @@ void clearNotifyLog() {
 // =======================================================
 
 static volatile bool otaInProgress = false;
+// v0.7.8: Update.begin() needs one free 4 KB block. With Bluetooth and Wi-Fi running the heap is fragmented
+// and that block is often missing, so begin() failed with "No Error". A 4 KB block is held while Wi-Fi and
+// Bluetooth are both up and handed back just before begin().
+static uint8_t* otaReserve = nullptr;
 static bool otaAuthorized = false;
 static bool otaFailed = false;
 static String otaError;
@@ -1119,10 +1125,19 @@ struct AsbBuffer {
 };
 static uint8_t asbValuesBytes[1280];
 static uint8_t asbTilesBytes[1536];
-static AsbBuffer asbBuffers[2] = {
+static uint8_t asbProbeBytes[1536];  // v0.7.8: one dataset read on request, for /provider
+const uint16_t ASB_NO_DATASET = 0xFFFF;
+static AsbBuffer asbBuffers[3] = {
   { ASB_DATASET_VALUES, 0, 0, sizeof(asbValuesBytes), asbValuesBytes },
   { ASB_DATASET_TILES, 0, 0, sizeof(asbTilesBytes), asbTilesBytes },
+  { ASB_NO_DATASET, 0, 0, sizeof(asbProbeBytes), asbProbeBytes },  // the probe slot
 };
+// /provider (v0.7.8): the loop task asks for a dataset, insightTask reads it into
+// the probe slot, and the loop task shows it.
+static volatile uint16_t asbProbeWanted = ASB_NO_DATASET;
+static volatile bool asbProbeDone = false;
+static volatile bool asbProbeOk = false;
+static volatile uint32_t asbProbeLength = 0;
 
 void handleAsbChunk(const uint8_t* chunk, size_t length);  // below, with the rest of the ASB code
 
@@ -2483,7 +2498,7 @@ void handleRoot() {
     "<p>" + bridgeName + " is online.</p>"
     "<p>Telemetry API:</p>"
     "<p><a href='/insight'>/insight</a></p>"
-    "<p>Diagnostics: <a href='/notify'>/notify</a> &middot; <a href='/raw'>/raw</a> &middot; "
+    "<p>Diagnostics: <a href='/notify'>/notify</a> &middot; <a href='/provider'>/provider</a> &middot; <a href='/raw'>/raw</a> &middot; "
     "<a href='/dump'>/dump</a> &middot; <a href='/gatt'>/gatt</a> &middot; <a href='/diag'>/diag</a></p>"
     "<p><a href='/update'>Update firmware</a> (" FW_VERSION ")</p>"
     "</body>"
@@ -2849,6 +2864,71 @@ void handleDump() {
 // =======================================================
 
 // =======================================================
+// /provider (v0.7.8): the InSight's controller discovery and links
+//
+// Reads datasets 17 (provider discovery status), 18 (provider links config) and
+// 19 (provider links status) with the same read requests the AvidAqua app uses.
+// Read-only: nothing on the InSight changes.
+// =======================================================
+
+void handleProvider() {
+  bump(diag.httpRequests);
+  server.sendHeader("Access-Control-Allow-Origin", "*");
+  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server.send(200, "text/plain; charset=utf-8", "");
+
+  String out = "InSight Bridge ";
+  out += FW_VERSION;
+  out += " controller discovery and links (read only)\n";
+  if (!asbMode || !linkUp) {
+    out += "\nThe InSight is not connected with the ASB protocol right now. Try again in a minute.\n";
+    server.sendContent(out);
+    server.sendContent("");
+    server.client().stop();
+    return;
+  }
+  server.sendContent(out);
+
+  const uint16_t datasets[] = { 17, 18, 19 };
+  const char* titles[] = { "provider discovery status", "provider links config", "provider links status" };
+  for (int i = 0; i < 3; i++) {
+    out = "\n== dataset ";
+    out += String(datasets[i]);
+    out += ": ";
+    out += titles[i];
+    out += "\n";
+    // Up to 3 tries: right after a reconnect, or while the InSight is busy, a read sometimes
+    // gets no answer (seen in testing); asking again usually works.
+    bool answered = false;
+    bool got = false;
+    for (int attempt = 0; attempt < 3 && !got; attempt++) {
+      if (attempt > 0) delay(1000);
+      asbProbeDone = false;
+      asbProbeWanted = datasets[i];
+      unsigned long start = millis();
+      while (!asbProbeDone && millis() - start < 30000) delay(20);
+      if (!asbProbeDone) {
+        asbProbeWanted = ASB_NO_DATASET;
+        break;  // the Bluetooth side is stuck; more tries would only wait longer
+      }
+      answered = true;
+      got = asbProbeOk;
+    }
+    if (got) {
+      appendDatasetText(asbProbeBytes, asbProbeLength, out);
+    } else if (!answered) {
+      out += "  (no answer from the Bluetooth side)\n";
+    } else {
+      out += "  (the InSight did not send it after 3 tries, or it is larger than 1536 bytes)\n";
+    }
+    server.sendContent(out);
+  }
+  server.sendContent("");
+  server.client().stop();
+}
+
+
+// =======================================================
 // /notify (v0.7.6)
 // =======================================================
 
@@ -3115,6 +3195,10 @@ void handleUpdateUpload() {
     otaInProgress = true;
     // Give the Bluetooth task a moment to drop the InSight link.
     for (int i = 0; i < 50 && linkUp; i++) delay(100);
+    // An earlier upload that stopped partway (browser closed, Wi-Fi drop) can leave the updater busy, and
+    // Update.begin() then refuses with "No Error". Clear it first.
+    if (Update.isRunning()) Update.abort();
+    if (otaReserve) { free(otaReserve); otaReserve = nullptr; }
     if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
       otaFailed = true;
       otaError = String("Could not start: ") + Update.errorString();
@@ -3154,6 +3238,7 @@ void handleUpdateDone() {
   }
   if (otaFailed || !Update.isFinished()) {
     otaInProgress = false;  // the Bluetooth task reconnects to the InSight
+    if (Update.isRunning()) Update.abort();
     String why = otaError.length() > 0 ? otaError : String("No firmware file arrived.");
     server.send(500, "text/plain", "Update failed. " + why + " The bridge is still running its old firmware.");
     server.client().stop();
@@ -3245,6 +3330,7 @@ void startWebServerIfNeeded() {
     server.on("/raw", HTTP_GET, handleRaw);
     server.on("/dump", HTTP_GET, handleDump);
     server.on("/notify", HTTP_GET, handleNotify);           // v0.7.6
+    server.on("/provider", HTTP_GET, handleProvider);       // v0.7.8
     server.on("/update", HTTP_GET, handleUpdatePage);       // v0.7.6
     server.on("/update/password", HTTP_POST, handleUpdatePassword);
     server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
@@ -3382,8 +3468,14 @@ void insightTask(void* param) {
       superviseConnection();
       if (gattTableRequested && linkUp) buildGattTable();
       if (dumpWanted && linkUp) serveDumpRequest();
+      if (asbProbeWanted != ASB_NO_DATASET) {  // v0.7.8: /provider
+        uint16_t dataset = asbProbeWanted;
+        if (asbMode && linkUp) asbReadDataset(dataset);
+        asbProbeWanted = ASB_NO_DATASET;
+        asbProbeDone = true;
+      }
       // About a second, in short steps so /gatt and /dump get a prompt answer.
-      for (int i = 0; i < 10 && !gattTableRequested && !dumpWanted; i++) {
+      for (int i = 0; i < 10 && !gattTableRequested && !dumpWanted && asbProbeWanted == ASB_NO_DATASET; i++) {
         vTaskDelay(pdMS_TO_TICKS(100));
       }
       continue;
@@ -3527,6 +3619,11 @@ void setup() {
 // =======================================================
 
 void loop() {
+
+  // Hold the updater's 4 KB only while Wi-Fi is up: joining a network needs that memory itself.
+  bool wifiUp = WiFi.status() == WL_CONNECTED;
+  if (!otaReserve && !otaInProgress && linkUp && wifiUp) otaReserve = (uint8_t*)malloc(4096);
+  else if (otaReserve && !wifiUp) { free(otaReserve); otaReserve = nullptr; }
 
   // Handle HTTP requests
 

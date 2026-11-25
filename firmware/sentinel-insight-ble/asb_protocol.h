@@ -1,5 +1,5 @@
 // asb_protocol.h - InSight ASB protocol: CBOR reader, answer reassembly,
-// requests. Part of sentinel-insight-ble (v0.7.7).
+// requests. Part of sentinel-insight-ble (v0.7.7, /provider helpers v0.7.8).
 //
 // Included once, from the middle of the .ino, after the globals it uses.
 // It lives in its own file so the Arduino build does not generate
@@ -94,7 +94,7 @@ double cborReadScalar(CborReader& r, char* text, size_t textSize) {
     cborSkip(r);
     return NAN;
   }
-  if (!isnan(number) && textSize > 0) snprintf(text, textSize, "%g", number);
+  if (!isnan(number) && textSize > 0) snprintf(text, textSize, "%.15g", number);
   return number;
 }
 
@@ -236,6 +236,10 @@ void handleAsbChunk(const uint8_t* chunk, size_t length) {
   if (buffer == nullptr) return;
   if (total > buffer->capacity) { bump(asbDecodeErrors); return; }  // too large to hold
 
+  // v0.7.8: a chunk already held (the same answer sent as a notification and
+  // read as well) is ignored rather than starting the answer over.
+  if (buffer->total == total && buffer->filled > 0 && offset + size <= buffer->filled) return;
+
   if (offset == 0) {
     buffer->total = total;
     buffer->filled = 0;
@@ -249,6 +253,12 @@ void handleAsbChunk(const uint8_t* chunk, size_t length) {
   memcpy(buffer->data + offset, chunk + 14, size);
   buffer->filled += size;
   if (buffer->filled == total) {
+    if (buffer == &asbBuffers[2]) {  // the /provider probe: kept whole for the page
+      asbProbeLength = total;
+      asbProbeOk = true;
+      buffer->dataset = ASB_NO_DATASET;
+      return;
+    }
     decodeAsbDataset(dataset, buffer->data, total);
     buffer->filled = 0;
     buffer->total = 0;
@@ -309,4 +319,117 @@ bool startAsb() {
   return true;
 }
 
+// v0.7.8: reads one whole dataset into the probe slot, chunk by chunk, as the
+// app does: write an op-1 request for the next offset, then read the answer.
+// Runs on insightTask.
+void asbReadDataset(uint16_t dataset) {
+  AsbBuffer& slot = asbBuffers[2];
+  slot.total = 0;
+  slot.filled = 0;
+  asbProbeOk = false;
+  asbProbeLength = 0;
+  slot.dataset = dataset;
 
+  uint32_t offset = 0;
+  for (int i = 0; i < 24 && linkUp && !asbProbeOk; i++) {
+    const uint8_t request[] = {
+      'A', 'S', 'B', 'Q', 0x01,
+      0x01, 0x00, 0x01,                 // read one chunk of 1 dataset
+      0xe0, 0x00,                       // up to 224 bytes, as the app asks
+      (uint8_t)offset, (uint8_t)(offset >> 8), (uint8_t)(offset >> 16), (uint8_t)(offset >> 24),
+      (uint8_t)dataset, (uint8_t)(dataset >> 8),
+    };
+    if (!writeCharacteristic(asbRequestHandle, request, sizeof(request))) break;
+    vTaskDelay(pdMS_TO_TICKS(150));  // the answer may arrive as a notification
+    if (!asbProbeOk && slot.filled <= offset) readCharacteristic(asbAnswerHandle, ASB_ANSWER_UUID);
+    unsigned long start = millis();
+    while (!asbProbeOk && slot.filled <= offset && linkUp && millis() - start < 2000) {
+      vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    diag.taskHeartbeatAt = millis();
+    if (asbProbeOk || slot.filled <= offset) break;  // done, or no progress
+    offset = slot.filled;
+  }
+  slot.dataset = ASB_NO_DATASET;
+}
+
+// ---- /provider page helpers (loop task): CBOR shown as readable text.
+
+void cborAppendItem(CborReader& r, String& out, int depth) {
+  uint8_t major, info;
+  uint64_t value;
+  const uint8_t* start = r.p;
+  if (depth > 8 || !cborHead(r, major, value, info)) { r.ok = false; return; }
+  if (major == 4 || major == 5) {
+    out += major == 4 ? '[' : '{';
+    for (uint64_t i = 0; i < value && r.ok; i++) {
+      if (i > 0) out += ", ";
+      cborAppendItem(r, out, depth + 1);
+      if (major == 5) { out += ": "; cborAppendItem(r, out, depth + 1); }
+    }
+    out += major == 4 ? ']' : '}';
+    return;
+  }
+  if (major == 6) { cborAppendItem(r, out, depth + 1); return; }
+  r.p = start;
+  char text[96];
+  double number = cborReadScalar(r, text, sizeof(text));
+  if (!isnan(number) || strcmp(text, "true") == 0 || strcmp(text, "false") == 0) { out += text; return; }
+  if (text[0] == '\0') { out += "-"; return; }
+  out += '"';
+  out += text;
+  out += '"';
+}
+
+// A dataset: {"v","ds","t","f":[names],"r":[[row]...]} shown as name = value lines.
+void appendDatasetText(const uint8_t* data, size_t length, String& out) {
+  CborReader r = { data, data + length, true };
+  uint8_t major, info;
+  uint64_t value;
+  do {
+    if (!cborHead(r, major, value, info)) { out += "  (not CBOR)\n"; return; }
+  } while (major == 6);
+  if (major != 5) { out += "  (not a dataset)\n"; return; }
+
+  const int MAX_FIELDS = 48;
+  String names[MAX_FIELDS];
+  int fieldCount = 0;
+  for (uint64_t i = 0; i < value && r.ok; i++) {
+    char key[8];
+    cborReadScalar(r, key, sizeof(key));
+    if (strcmp(key, "f") == 0) {
+      uint64_t n;
+      if (!cborHead(r, major, n, info) || major != 4) { r.ok = false; break; }
+      for (uint64_t c = 0; c < n && r.ok; c++) {
+        char name[48];
+        cborReadScalar(r, name, sizeof(name));
+        if (fieldCount < MAX_FIELDS) names[fieldCount++] = name;
+      }
+    } else if (strcmp(key, "r") == 0) {
+      uint64_t rows;
+      if (!cborHead(r, major, rows, info) || major != 4) { r.ok = false; break; }
+      if (rows == 0) out += "  (no rows)\n";
+      for (uint64_t row = 0; row < rows && r.ok; row++) {
+        uint64_t columns;
+        if (!cborHead(r, major, columns, info) || major != 4) { r.ok = false; break; }
+        out += "  row ";
+        out += String((unsigned long)(row + 1));
+        out += "\n";
+        for (uint64_t c = 0; c < columns && r.ok; c++) {
+          out += "    ";
+          out += c < (uint64_t)fieldCount ? names[c] : String("field ") + String((unsigned long)c);
+          out += " = ";
+          cborAppendItem(r, out, 0);
+          out += "\n";
+        }
+      }
+    } else {
+      out += "  ";
+      out += key;
+      out += " = ";
+      cborAppendItem(r, out, 0);
+      out += "\n";
+    }
+  }
+  if (!r.ok) out += "  (could not read all of it)\n";
+}

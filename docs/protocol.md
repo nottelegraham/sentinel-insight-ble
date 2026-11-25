@@ -87,23 +87,43 @@ A complete dataset is [CBOR](https://cbor.io), starting with the self-describe t
 
 `f` names the columns; each row in `r` has one value per column. Sensors are identified by a uid such as `insight:123456:SCD30_CO2` (the number is the InSight's serial without the letters and dashes) or `apex:AC5L:000000:base_pH` for a reading taken from a connected Apex.
 
-| ID | Contents | Fields |
-|---|---|---|
-| 0 | Sensor list | uid, display_name, metric, unit, hardware_model, source, alarm settings |
-| 1 | **Live values** | uid, status, origin, signal_class, attention_level, value (number), display_value (text), observed_at_ms |
-| 4 | Home-screen slot assignments | slot_id, assignment_source, display_name, target |
-| 5 | **Screen tiles** | slot, uid, status, title, value (text), unit, widget_type, widget_type_id, range, alert, observed_at_ms |
-| 10 | Display settings | home surface, night mode, quiet hours, controls lock |
-| 11 | Display status | brightness, night mode and lock state |
-| 12 | Alarm settings | per sensor |
-| 13 | Empty in the capture; likely active alarms | |
-| 16 | Command registry | command kinds and dataset lists |
-| 18, 19 | Linked controllers | for example an Apex: name, IP address, port, reachability |
-| 20 | Sensor calibration | CO2 mode and baseline, temperature and humidity offsets for the SHT20 and SCD30 |
-| 21 | Wi-Fi status | network, signal, nearby networks |
-| 22 | Likely on-screen notices (style, count, entries) | |
+Dataset 16, the command registry, names every dataset. The names below are the InSight's own; the contents are what was seen.
 
-The app also requested datasets 2, 3, 6–9, 14, 15 and 17, but their contents were not captured.
+| ID | Name | Contents |
+|---|---|---|
+| 0 | sensors_schema | Sensor list: uid, display_name, metric, unit, hardware_model, source, alarm settings |
+| 1 | sensors_status | **Live values**: uid, status, origin, signal_class, attention_level, value (number), display_value (text), observed_at_ms |
+| 2 | control_points_schema | Not captured |
+| 3 | control_points_status | Not captured |
+| 4 | home_page_config | Home-screen slot assignments: slot_id, assignment_source, display_name, target |
+| 5 | home_page_status | **Screen tiles**: slot, uid, status, title, value (text), unit, widget_type, widget_type_id, range, alert, observed_at_ms |
+| 6, 7 | timers_page_config, timers_page_status | Not captured |
+| 8, 9 | controls_page_config, controls_page_status | Not captured |
+| 10 | display_privacy_config | Display settings: home surface, night mode, quiet hours, controls lock |
+| 11 | display_privacy_status | Brightness, night mode and lock state |
+| 12 | alarms_config | Alarm settings, per sensor |
+| 13 | alarms_active_status | Active alarms (empty when none) |
+| 14 | faults_status | Not captured |
+| 15 | aquarium_current_state_status | Not captured |
+| 16 | device_capabilities | Command registry: command kinds and dataset lists |
+| 17 | provider_discovery_status | Controllers found on the network (see below) |
+| 18 | provider_links_config | The linked controller: name, IP address, port |
+| 19 | provider_links_status | The link's state and reachability |
+| 20 | calibration_status | Sensor calibration: CO2 mode and baseline, temperature and humidity offsets for the SHT20 and SCD30 |
+| 21 | wifi_network_status | Network, signal, nearby networks |
+| 22 | insight_home_badge_status | On-screen notices (style, count, entries) |
+
+The bridge's `/provider` page reads datasets 17 to 20 once and shows them as text.
+
+### Controllers (Neptune Apex)
+
+The InSight finds a Neptune Apex on its own:
+
+1. It looks for mDNS `_http._tcp` services whose TXT record carries the keys an Apex uses: `hn` (name), `if` (`eth0`), `sn` (serial number) and `os` (Apex firmware, for example `5.15L_6B26`). Those appear in dataset 17.
+2. When a controller is linked, it reads `/rest/status/health`, `/rest/config` and `/rest/status` from it with an HTTP Basic login (an Apex's factory login is `admin` / `1234`), and repeats `/rest/status` about every 10 seconds.
+3. Each Apex input becomes a sensor with uid `apex:<serial>:<input did>`, for example `apex:AC5L:000000:base_pH`, and shows on the InSight like its own sensors.
+
+It can list several controllers in dataset 17 but links only one; linking another replaces the first.
 
 The InSight's own sensors are the Sensirion SCD30 (CO2, temperature, humidity), the SGP30 (TVOC) and an SHT20 (temperature, humidity). Temperature arrives in °F.
 
